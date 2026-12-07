@@ -21,16 +21,16 @@ package org.jboss.modules;
 import org.jboss.modules.filter.PathFilter;
 import org.jboss.modules.filter.PathFilters;
 import org.jboss.modules.util.TestModuleLoader;
-import org.jboss.shrinkwrap.api.ShrinkWrap;
-import org.jboss.shrinkwrap.api.asset.StringAsset;
-import org.jboss.shrinkwrap.api.exporter.ZipExporter;
-import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Iterator;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,7 +64,7 @@ public class ModuleIteratorTest extends AbstractModuleTestCase {
         moduleLoader.addModuleSpec(builder.create());
 
         builder = ModuleSpec.build(MODULE_B);
-        ResourceLoader resB = new JarFileResourceLoader("jarB", toJarFile(getModuleB()));
+        ResourceLoader resB = new JarFileResourceLoader("jarB", buildModuleBJarFile());
         builder.addResourceRoot(ResourceLoaderSpec.createResourceLoaderSpec(resB));
         builder.addDependency(DependencySpec.createLocalDependencySpec());
         moduleLoader.addModuleSpec(builder.create());
@@ -127,17 +127,22 @@ public class ModuleIteratorTest extends AbstractModuleTestCase {
         assertEquals(2, count);
     }
 
-    private JarFile toJarFile(JavaArchive archive) throws IOException {
-        ZipExporter exporter = archive.as(ZipExporter.class);
-        File targetFile = new File("target/shrinkwrap/" + archive.getName());
-        targetFile.getParentFile().mkdirs();
-        exporter.exportTo(targetFile, true);
-        return new JarFile(targetFile);
-    }
-
-    private JavaArchive getModuleB() {
-        JavaArchive archive = ShrinkWrap.create(JavaArchive.class, "moduleB");
-        archive.addAsManifestResource(new StringAsset("someContent"), "services/org/apache/camel/component/jms");
-        return archive;
+    /**
+     * Build the jar file for module {@code b} and open it for reading.  The jar file contains exactly one entry, a
+     * (fictitious) service registration under {@code META-INF/services} whose only purpose is to be found by the
+     * services path filter.
+     *
+     * @return the opened jar file
+     * @throws IOException if the jar file could not be written or opened
+     */
+    private JarFile buildModuleBJarFile() throws IOException {
+        final Path targetFile = Path.of("target", "test-jars", MODULE_B);
+        Files.createDirectories(targetFile.getParent());
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(targetFile))) {
+            jar.putNextEntry(new JarEntry("META-INF/services/org/apache/camel/component/jms"));
+            jar.write("someContent".getBytes(StandardCharsets.UTF_8));
+            jar.closeEntry();
+        }
+        return new JarFile(targetFile.toFile());
     }
 }
